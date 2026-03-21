@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>テトリス</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,'Hiragino Sans',sans-serif;background:#0f172a;display:flex;justify-content:center;align-items:center;min-height:100vh;color:#e2e8f0}
+.game-wrap{display:flex;gap:20px;align-items:flex-start;padding:20px}
+canvas{border-radius:12px;border:2px solid rgba(255,255,255,.1)}
+.side{display:flex;flex-direction:column;gap:16px;min-width:120px}
+.panel{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);border-radius:12px;padding:16px;text-align:center}
+.panel h3{font-size:11px;color:#94a3b8;text-transform:uppercase;letter-spacing:1px;margin-bottom:8px}
+.panel .val{font-size:24px;font-weight:800}
+#nextCanvas{display:block;margin:0 auto}
+.controls{font-size:11px;color:#64748b;line-height:1.8}
+.btn{width:100%;padding:12px;background:#6366f1;border:none;border-radius:10px;color:#fff;font-size:14px;font-weight:600;cursor:pointer;transition:background .2s}
+.btn:hover{background:#4f46e5}
+.overlay{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,.6);display:flex;justify-content:center;align-items:center;z-index:10}
+.overlay-box{background:#1e293b;border-radius:16px;padding:32px;text-align:center;border:1px solid rgba(255,255,255,.1)}
+.overlay-box h2{font-size:20px;margin-bottom:12px}
+.overlay-box p{color:#94a3b8;margin-bottom:20px}
+.hidden{display:none}
+@media(max-width:500px){.game-wrap{flex-direction:column;align-items:center}.side{flex-direction:row;flex-wrap:wrap;justify-content:center}.panel{flex:1;min-width:80px}}
+</style>
+</head>
+<body>
+<div id="overlay" class="overlay"><div class="overlay-box"><h2>テトリス</h2><p>矢印キーで操作<br>上: 回転 / 下: 落下 / スペース: 即落下</p><button class="btn" onclick="startGame()">スタート</button></div></div>
+<div class="game-wrap">
+  <canvas id="board" width="240" height="480"></canvas>
+  <div class="side">
+    <div class="panel"><h3>スコア</h3><div class="val" id="score">0</div></div>
+    <div class="panel"><h3>レベル</h3><div class="val" id="level">1</div></div>
+    <div class="panel"><h3>ライン</h3><div class="val" id="lines">0</div></div>
+    <div class="panel"><h3>次のピース</h3><canvas id="nextCanvas" width="80" height="80"></canvas></div>
+    <div class="controls">←→: 移動<br>↑: 回転<br>↓: 落下<br>Space: 即落下<br>P: 一時停止</div>
+  </div>
+</div>
+<script>
+const COLS=10,ROWS=20,SZ=24,SHAPES=[
+  [[1,1,1,1]],[[1,1],[1,1]],[[0,1,0],[1,1,1]],[[1,0,0],[1,1,1]],[[0,0,1],[1,1,1]],[[0,1,1],[1,1,0]],[[1,1,0],[0,1,1]]
+];
+const COLORS=['#06b6d4','#eab308','#a855f7','#3b82f6','#f97316','#22c55e','#ef4444'];
+let board,piece,nextPiece,pos,gameOver,paused,score,lines,level,timer,ctx,nctx;
+
+function init(){
+  board=Array.from({length:ROWS},()=>Array(COLS).fill(0));
+  score=0;lines=0;level=1;gameOver=false;paused=false;
+  ctx=document.getElementById('board').getContext('2d');
+  nctx=document.getElementById('nextCanvas').getContext('2d');
+  nextPiece=randomPiece();spawnPiece();updateUI();
+}
+
+function randomPiece(){const i=Math.floor(Math.random()*SHAPES.length);return{shape:SHAPES[i],color:COLORS[i],idx:i};}
+
+function spawnPiece(){
+  piece=nextPiece;nextPiece=randomPiece();
+  pos={x:Math.floor((COLS-piece.shape[0].length)/2),y:0};
+  if(collides(piece.shape,pos.x,pos.y)){gameOver=true;clearInterval(timer);
+    document.getElementById('overlay').classList.remove('hidden');
+    document.querySelector('.overlay-box h2').textContent='ゲームオーバー';
+    document.querySelector('.overlay-box p').textContent=`スコア: ${score}`;
+  }
+}
+
+function collides(shape,px,py){
+  for(let r=0;r<shape.length;r++)for(let c=0;c<shape[r].length;c++)
+    if(shape[r][c]&&(px+c<0||px+c>=COLS||py+r>=ROWS||(py+r>=0&&board[py+r][px+c])))return true;
+  return false;
+}
+
+function rotate(shape){return shape[0].map((_,i)=>shape.map(r=>r[i]).reverse());}
+
+function lock(){
+  piece.shape.forEach((r,ri)=>r.forEach((v,ci)=>{if(v&&pos.y+ri>=0)board[pos.y+ri][pos.x+ci]=piece.color;}));
+  let cleared=0;
+  for(let r=ROWS-1;r>=0;r--){if(board[r].every(c=>c)){board.splice(r,1);board.unshift(Array(COLS).fill(0));cleared++;r++;}}
+  if(cleared){lines+=cleared;score+=[0,100,300,500,800][cleared]*level;level=Math.floor(lines/10)+1;clearInterval(timer);timer=setInterval(tick,Math.max(100,1000-level*80));}
+  spawnPiece();updateUI();
+}
+
+function tick(){if(paused||gameOver)return;if(!collides(piece.shape,pos.x,pos.y+1))pos.y++;else lock();draw();}
+
+function draw(){
+  ctx.fillStyle='#0f172a';ctx.fillRect(0,0,240,480);
+  // grid
+  ctx.strokeStyle='rgba(255,255,255,.03)';
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){ctx.strokeRect(c*SZ,r*SZ,SZ,SZ);}
+  // board
+  board.forEach((row,r)=>row.forEach((v,c)=>{if(v){ctx.fillStyle=v;ctx.fillRect(c*SZ+1,r*SZ+1,SZ-2,SZ-2);ctx.fillStyle='rgba(255,255,255,.15)';ctx.fillRect(c*SZ+1,r*SZ+1,SZ-2,3);}}));
+  // ghost
+  let gy=pos.y;while(!collides(piece.shape,pos.x,gy+1))gy++;
+  piece.shape.forEach((r,ri)=>r.forEach((v,ci)=>{if(v){ctx.fillStyle='rgba(255,255,255,.08)';ctx.fillRect((pos.x+ci)*SZ+1,(gy+ri)*SZ+1,SZ-2,SZ-2);}}));
+  // piece
+  piece.shape.forEach((r,ri)=>r.forEach((v,ci)=>{if(v&&pos.y+ri>=0){ctx.fillStyle=piece.color;ctx.fillRect((pos.x+ci)*SZ+1,(pos.y+ri)*SZ+1,SZ-2,SZ-2);ctx.fillStyle='rgba(255,255,255,.2)';ctx.fillRect((pos.x+ci)*SZ+1,(pos.y+ri)*SZ+1,SZ-2,3);}}));
+  // next
+  nctx.fillStyle='#0f172a';nctx.fillRect(0,0,80,80);
+  const ns=nextPiece.shape,ox=(80-ns[0].length*SZ)/2,oy=(80-ns.length*SZ)/2;
+  ns.forEach((r,ri)=>r.forEach((v,ci)=>{if(v){nctx.fillStyle=nextPiece.color;nctx.fillRect(ox+ci*SZ+1,oy+ri*SZ+1,SZ-2,SZ-2);}}));
+}
+
+function updateUI(){document.getElementById('score').textContent=score;document.getElementById('level').textContent=level;document.getElementById('lines').textContent=lines;}
+
+function startGame(){document.getElementById('overlay').classList.add('hidden');init();clearInterval(timer);timer=setInterval(tick,1000);draw();}
+
+document.addEventListener('keydown',e=>{
+  if(gameOver)return;
+  if(e.key==='p'||e.key==='P'){paused=!paused;return;}
+  if(paused)return;
+  switch(e.key){
+    case'ArrowLeft':if(!collides(piece.shape,pos.x-1,pos.y))pos.x--;break;
+    case'ArrowRight':if(!collides(piece.shape,pos.x+1,pos.y))pos.x++;break;
+    case'ArrowDown':if(!collides(piece.shape,pos.x,pos.y+1))pos.y++;else lock();break;
+    case'ArrowUp':{const r=rotate(piece.shape);if(!collides(r,pos.x,pos.y))piece.shape=r;break;}
+    case' ':while(!collides(piece.shape,pos.x,pos.y+1))pos.y++;lock();break;
+    default:return;
+  }
+  e.preventDefault();draw();
+});
+</script>
+</body>
+</html>
